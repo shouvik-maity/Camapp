@@ -4,10 +4,12 @@ import java.io.InputStream
 import java.util.Locale
 
 object Signatures {
-    private val defaultPatterns = listOf(
+    private val defaults = listOf(
         "^ipc",
         "^hd-",
-        "cam",
+        "\\bcam\\b",
+        "cam[-_]?\\d",
+        "ipcam",
         "^yi-",
         "tuya",
         "smartlife",
@@ -19,12 +21,27 @@ object Signatures {
         "^hik",
     )
 
-    fun defaultPatterns(): List<String> = defaultPatterns.toList()
+    @Volatile
+    private var patterns = defaults
+
+    fun defaultPatterns(): List<String> = patterns.toList()
+
+    fun loadPatterns(input: InputStream) {
+        val text = input.bufferedReader().use { it.readText() }
+        val patternArray = Regex("\"patterns\"\\s*:\\s*\\[([^]]*)]", RegexOption.DOT_MATCHES_ALL)
+            .find(text)?.groupValues?.get(1)
+            ?: return
+        val parsed = Regex("\"([^\"]+)\"")
+            .findAll(patternArray)
+            .map { it.groupValues[1].replace("\\\\", "\\") }
+            .toList()
+        if (parsed.isNotEmpty()) patterns = parsed
+    }
 
     fun patternWeight(ssid: String): Int {
         val cleaned = normalize(ssid)
         if (cleaned.isEmpty()) return 0
-        return if (defaultPatterns.any { pattern -> Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(cleaned) }) 25 else 0
+        return if (patterns.any { pattern -> Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(cleaned) }) 25 else 0
     }
 
     fun matchesCameraPattern(ssid: String): Boolean = patternWeight(ssid) > 0
@@ -33,9 +50,9 @@ object Signatures {
         val text = input.bufferedReader().use { it.readText() }
         return Regex("\"([^\"]+)\"")
             .findAll(text)
-            .map { it.groupValues[1] }
+            .map { it.groupValues[1].replace("\\\\", "\\") }
             .toList()
-            .ifEmpty { defaultPatterns() }
+            .ifEmpty { defaults }
     }
 
     private fun normalize(ssid: String): String = ssid.trim().lowercase(Locale.US)

@@ -4,18 +4,25 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.yourapp.hiddencam.scan.LanDevice
 import com.yourapp.hiddencam.scan.LanScanner
+import com.yourapp.hiddencam.fusion.Finding
+import com.yourapp.hiddencam.fusion.ScanSession
+import com.yourapp.hiddencam.fusion.SignalType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlin.coroutines.coroutineContext
 
 data class LanUiState(
     val devices: List<LanDevice> = emptyList(),
     val running: Boolean = false,
     val message: String? = null,
+    val hostsScanned: Int = 0,
+    val totalHosts: Int = 254,
+    val complete: Boolean = false,
 )
 
 class LanScanViewModel(
@@ -26,32 +33,52 @@ class LanScanViewModel(
     private var job: Job? = null
 
     fun start() {
-        if (job != null) return
+        if (job?.isActive == true) return
         job = viewModelScope.launch {
-            _state.value = _state.value.copy(running = true, message = "Scanning local subnet…")
-            val devices = mutableListOf<LanDevice>()
-            lanScanner.sweep()
-                .catch { error ->
-                    _state.value = _state.value.copy(running = false, message = error.message ?: "LAN scan failed")
-                }
-                .collectLatest { device ->
-                    if (device.host == "network-isolated") {
-                        _state.value = _state.value.copy(
-                            devices = devices,
-                            running = false,
-                            message = "Network may isolate devices (hotel/guest Wi‑Fi)",
+            _state.value = LanUiState(running = true, message = "Scanning local subnet…")
+            try {
+                lanScanner.sweep().collectLatest { result ->
+                    if (result.complete && result.scanPerformed) {
+                        ScanSession.publish(
+                            "lan",
+                            result.devices.map { device ->
+                                Finding(
+                                    id = "lan-${device.host}",
+                                    type = SignalType.LAN_DEVICE,
+                                    title = "Camera-like network device",
+                                    detail = "${device.host}: ${device.detail.orEmpty()}",
+                                    weight = device.score,
+                                )
+                            },
                         )
-                        return@collectLatest
+                        ScanSession.setLanChecked(if (result.networkIsolated) result.message else null)
                     }
-                    devices += device
-                    _state.value = _state.value.copy(devices = devices, running = true)
+                    _state.value = LanUiState(
+                        devices = result.devices,
+                        running = !result.complete,
+                        message = result.message,
+                        hostsScanned = result.hostsScanned,
+                        totalHosts = 254,
+                        complete = result.complete,
+                    )
                 }
-            _state.value = _state.value.copy(
-                devices = devices,
-                running = false,
-                message = if (devices.isEmpty()) "No LAN devices responded." else null,
-            )
-            job = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.value = _state.value.copy(running = false, message = error.message ?: "LAN scan failed.")
+            } finally {
+                if (job === coroutineContext[Job]) job = null
+            }
         }
+    }
+
+    fun cancel() {
+        job?.cancel()
+        _state.value = _state.value.copy(running = false, message = "Scan cancelled.")
+    }
+
+    override fun onCleared() {
+        cancel()
+        super.onCleared()
     }
 }

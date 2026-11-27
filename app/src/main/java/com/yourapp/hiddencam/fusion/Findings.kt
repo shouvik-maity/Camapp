@@ -11,7 +11,8 @@ enum class SignalType {
     LAN_DEVICE,
     BLE,
     GLINT,
-    IR
+    IR,
+    CHECKLIST
 }
 
 data class Finding(
@@ -26,11 +27,12 @@ data class Finding(
 )
 
 data class ScanCoverage(
-    val wifiChecked: Boolean,
-    val bleChecked: Boolean,
-    val lanChecked: Boolean,
-    val glintChecked: Boolean,
-    val irChecked: Boolean,
+    val wifiChecked: Boolean = false,
+    val bleChecked: Boolean = false,
+    val lanChecked: Boolean = false,
+    val glintChecked: Boolean = false,
+    val irChecked: Boolean = false,
+    val checklistChecked: Boolean = false,
 )
 
 data class ReportData(
@@ -39,4 +41,5 @@ data class ReportData(
     val findings: List<Finding>,
     val coverage: ScanCoverage,
     val timestamp: Long,
+    val notes: Map<String, String> = emptyMap(),
 )

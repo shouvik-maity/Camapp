@@ -24,19 +24,29 @@ class AndroidBleScanner(
         }
 
         if (!hasPermission) {
-            close()
+            close(IllegalStateException("Bluetooth permission missing. Grant Nearby devices permission to scan."))
             return@callbackFlow
         }
 
         val bluetoothManager = context.getSystemService(BluetoothManager::class.java)
-        val adapter = bluetoothManager?.adapter
-        if (adapter == null || !adapter.isEnabled) {
-            close()
+        val adapter = try {
+            bluetoothManager?.adapter
+        } catch (_: SecurityException) {
+            close(IllegalStateException("Bluetooth permission missing. Grant Nearby devices permission to scan."))
             return@callbackFlow
         }
-
-        val scanner = adapter.bluetoothLeScanner ?: run {
-            close()
+        if (adapter == null) {
+            close(IllegalStateException("Bluetooth is unavailable on this device."))
+            return@callbackFlow
+        }
+        val scanner = try {
+            adapter.bluetoothLeScanner
+        } catch (_: SecurityException) {
+            close(IllegalStateException("Bluetooth permission missing. Grant Nearby devices permission to scan."))
+            return@callbackFlow
+        }
+        if (scanner == null) {
+            close(IllegalStateException("Bluetooth off. Turn on Bluetooth to scan nearby devices."))
             return@callbackFlow
         }
 
@@ -45,13 +55,19 @@ class AndroidBleScanner(
             .build()
 
         val callback = object : ScanCallback() {
+            override fun onScanFailed(errorCode: Int) {
+                this@callbackFlow.close(
+                    IllegalStateException("Bluetooth off or scan failed (code $errorCode); verify Bluetooth is on."),
+                )
+            }
+
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val device = result.device ?: return
                 val record = result.scanRecord
-                val manufacturerId = record?.manufacturerSpecificData?.keyAt(0)
+                val manufacturerId = record?.manufacturerSpecificData?.takeIf { it.size() > 0 }?.keyAt(0)
                 val hit = BleHit(
                     address = device.address ?: "unknown",
-                    name = device.name ?: record?.deviceName,
+                    name = record?.deviceName,
                     rssi = result.rssi,
                     manufacturerId = manufacturerId,
                     timestamp = System.currentTimeMillis(),
@@ -60,7 +76,11 @@ class AndroidBleScanner(
             }
         }
 
-        scanner.startScan(null, settings, callback)
+        try {
+            scanner.startScan(null, settings, callback)
+        } catch (_: SecurityException) {
+            close(IllegalStateException("Bluetooth permission missing. Grant Nearby devices permission to scan."))
+        }
         awaitClose {
             scanner.stopScan(callback)
         }
@@ -72,6 +92,11 @@ class RssiSmoother(
 ) {
     private val recent = mutableMapOf<String, ArrayDeque<Int>>()
     private val previous = mutableMapOf<String, Double>()
+
+    fun clear() {
+        recent.clear()
+        previous.clear()
+    }
 
     fun filterAndSmooth(address: String, rawRssi: Int): Pair<Int, Double> {
         val history = recent.getOrPut(address) { ArrayDeque() }

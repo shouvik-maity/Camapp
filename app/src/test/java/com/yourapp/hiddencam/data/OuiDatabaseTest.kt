@@ -9,8 +9,12 @@ class OuiDatabaseTest {
     fun lookupVendorReturnsKnownCameraManufacturers() {
         assertEquals("Hikvision", OuiDatabase.lookupVendor("00:17:56:7A:28:99"))
         assertEquals("Dahua", OuiDatabase.lookupVendor("00:18:82:12:33:44"))
-        assertEquals("Ezviz", OuiDatabase.lookupVendor("00:12:34:56:78:90"))
-        assertEquals("Tuya", OuiDatabase.lookupVendor("E4:5F:01:11:22:33"))
+        assertEquals("Hikvision", OuiDatabase.lookupVendor("00:24:6C:00:00:01"))
+        assertEquals("Dahua", OuiDatabase.lookupVendor("00:0D:82:00:00:01"))
+        assertEquals("Espressif", OuiDatabase.lookupVendor("24:5B:AB:00:00:01"))
+        assertNull(OuiDatabase.lookupVendor("00:12:34:56:78:90"))
+        assertNull(OuiDatabase.lookupVendor("00:16:3E:11:22:33"))
+        assertNull(OuiDatabase.lookupVendor("00:0C:43:11:22:33"))
     }
 
     @Test

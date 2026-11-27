@@ -27,13 +27,13 @@ class AndroidCameraSweepScanner(
                 Finding(
                     id = "camera-sensor",
                     type = SignalType.GLINT,
-                    title = if (cameraAvailable) "Camera hardware available" else "No rear/front camera found",
+                    title = if (cameraAvailable) "Phone camera hardware available" else "Phone camera hardware unavailable",
                     detail = if (cameraAvailable) {
                         "The phone has a camera sensor, so a glint/IR sweep can be attempted on-device."
                     } else {
                         "This device does not report a camera sensor, so the glint/IR check is unavailable."
                     },
-                    weight = if (cameraAvailable) 12 else 0,
+                    weight = 0,
                 ),
             )
             if (flashAvailable) {
@@ -43,7 +43,7 @@ class AndroidCameraSweepScanner(
                         type = SignalType.IR,
                         title = "Torch/flash present",
                         detail = "A torch is available, which helps the app check for reflective glints and IR-like bright points.",
-                        weight = 10,
+                        weight = 0,
                     ),
                 )
             }

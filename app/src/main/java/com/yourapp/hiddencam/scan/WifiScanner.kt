@@ -1,6 +1,8 @@
 package com.yourapp.hiddencam.scan
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.location.LocationManager
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -10,51 +12,74 @@ import com.yourapp.hiddencam.fusion.Finding
 import com.yourapp.hiddencam.fusion.SignalType
 
 class AndroidWifiScanner(
-    private val wifiManager: WifiManager,
-    private val cachedResults: List<ApInfo> = emptyList(),
+    private val context: Context,
 ) : WifiScanner {
+    private val wifiManager = context.getSystemService(WifiManager::class.java)
+    private var lastResults: List<ApInfo> = emptyList()
+
     override suspend fun scan(): ScanOutcome<List<ApInfo>> {
+        val locationManager = context.getSystemService(LocationManager::class.java)
+        if (locationManager == null ||
+            (!locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) &&
+                !locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER))
+        ) {
+            return ScanOutcome.Unavailable("Turn on Location services to scan nearby Wi‑Fi networks.")
+        }
+        if (wifiManager == null) return ScanOutcome.Unavailable("Wi‑Fi is unavailable on this device.")
+        runCatching { context.assets.open("camera_ssid_patterns.json").use(Signatures::loadPatterns) }
+        OuiDatabase.load(context.assets)
         return try {
             val started = wifiManager.startScan()
             val current = wifiManager.scanResults
-            if (!started || current.isNullOrEmpty()) {
-                if (cachedResults.isNotEmpty()) {
-                    ScanOutcome.Success(cachedResults, fromCache = true)
+            if (!started) {
+                if (current.isNotEmpty()) lastResults = current.map { it.toApInfo() }
+                if (lastResults.isNotEmpty()) {
+                    ScanOutcome.Success(lastResults, fromCache = true)
                 } else {
                     ScanOutcome.Unavailable("Wi‑Fi scan throttled or unavailable")
                 }
+            } else if (current.isNullOrEmpty()) {
+                if (lastResults.isNotEmpty()) ScanOutcome.Success(lastResults, fromCache = true)
+                else ScanOutcome.Unavailable("No Wi‑Fi scan results are available yet.")
             } else {
-                ScanOutcome.Success(current.map { it.toApInfo() })
+                lastResults = current.map { it.toApInfo() }
+                ScanOutcome.Success(lastResults)
             }
         } catch (_: SecurityException) {
-            if (cachedResults.isNotEmpty()) {
-                ScanOutcome.Success(cachedResults, fromCache = true)
-            } else {
-                ScanOutcome.Unavailable("Missing Wi‑Fi permission")
-            }
-        } catch (_: Exception) {
-            if (cachedResults.isNotEmpty()) {
-                ScanOutcome.Success(cachedResults, fromCache = true)
-            } else {
-                ScanOutcome.Unavailable("Wi‑Fi scan failed")
-            }
+            ScanOutcome.Unavailable("Wi‑Fi permission missing.")
+        } catch (error: Exception) {
+            ScanOutcome.Unavailable("Wi‑Fi scan failed: ${error.message ?: "unknown error"}")
         }
     }
 
-    fun findingsFrom(result: List<ApInfo>): List<Finding> = result.mapNotNull { ap ->
+    override fun findingsFrom(result: List<ApInfo>): List<Finding> = result.mapNotNull { ap ->
         val patternWeight = Signatures.patternWeight(ap.ssid)
         val vendor = OuiDatabase.lookupVendor(ap.bssid)
         val hidden = ap.ssid.isBlank() || ap.ssid == "<unknown ssid>"
-        val weight = minOf(40, patternWeight + if (vendor != null) 15 else 0 + if (hidden) 10 else 0)
+        val vendorWeight = when (vendor) {
+            "Espressif" -> 5
+            null -> 0
+            else -> 15
+        }
+        val hiddenWeight = if (hidden) 5 else 0
+        val weight = minOf(40, patternWeight + vendorWeight + hiddenWeight)
         if (weight <= 0) return@mapNotNull null
         Finding(
             id = "wifi-${ap.bssid}-${ap.ssid.ifBlank { "hidden" }}",
             type = SignalType.SSID,
-            title = "SSID '${ap.ssid.ifBlank { "hidden" }}' looks like a camera hotspot",
+            title = when {
+                hidden -> "Hidden network"
+                vendor == "Espressif" && patternWeight == 0 -> "Generic IoT network vendor"
+                else -> "Camera-like Wi‑Fi network"
+            },
             detail = buildString {
-                append("Signal weight ${weight} based on camera-like SSID name")
-                if (vendor != null) append(", vendor $vendor")
-                if (hidden) append(", hidden SSID")
+                val reasons = buildList {
+                    if (patternWeight > 0) add("SSID matched a camera-related name pattern")
+                    if (vendor == "Espressif") add("Generic Espressif hardware is a weak, non-camera-specific signal")
+                    else if (vendor != null) add("registered vendor: $vendor")
+                    if (hidden) add("hidden SSID alone is a weak signal")
+                }
+                append(reasons.joinToString("; "))
             },
             weight = weight,
             rssi = ap.rssi,

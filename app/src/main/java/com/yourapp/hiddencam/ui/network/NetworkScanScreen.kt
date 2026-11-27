@@ -9,13 +9,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -25,9 +31,11 @@ import com.yourapp.hiddencam.viewmodel.LanScanViewModel
 @Composable
 fun NetworkScanScreen(viewModel: LanScanViewModel) {
     val state by viewModel.uiState.collectAsState()
+    var selected by remember { mutableStateOf<LanDevice?>(null) }
 
-    LaunchedEffect(Unit) {
+    DisposableEffect(viewModel) {
         viewModel.start()
+        onDispose { viewModel.cancel() }
     }
 
     Column(
@@ -46,25 +54,53 @@ fun NetworkScanScreen(viewModel: LanScanViewModel) {
         if (message != null) {
             Text(text = message)
         }
-        Button(
-            onClick = { viewModel.start() },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !state.running,
-        ) {
-            Text(if (state.running) "Scanning…" else "Scan again")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = { viewModel.start() },
+                modifier = Modifier.weight(1f),
+                enabled = !state.running,
+            ) {
+                Text(if (state.complete) "Scan again" else "Scan")
+            }
+            if (state.running) {
+                Button(onClick = viewModel::cancel, modifier = Modifier.weight(1f)) { Text("Cancel") }
+            }
+        }
+        if (state.running) {
+            LinearProgressIndicator(
+                progress = { state.hostsScanned.toFloat() / state.totalHosts.coerceAtLeast(1) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text("Hosts scanned: ${state.hostsScanned} / ${state.totalHosts}")
         }
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(state.devices) { device ->
-                LanDeviceCard(device)
+                LanDeviceCard(device) { selected = device }
             }
         }
+    }
+    selected?.let { device ->
+        AlertDialog(
+            onDismissRequest = { selected = null },
+            confirmButton = { Button(onClick = { selected = null }) { Text("Close") } },
+            title = { Text("Device details: ${device.host}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Open ports: ${device.openPorts.joinToString().ifBlank { "None" }}")
+                    device.title?.let { Text("Title: $it") }
+                    device.serverHeader?.let { Text("Server: $it") }
+                    device.rtspBanner?.let { Text("RTSP: $it") }
+                    Text("Why flagged: ${device.detail ?: "No additional details"}")
+                }
+            },
+        )
     }
 }
 
 @Composable
-private fun LanDeviceCard(device: LanDevice) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+private fun LanDeviceCard(device: LanDevice, onClick: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -88,6 +124,7 @@ private fun LanDeviceCard(device: LanDevice) {
             if (device.onvif) {
                 Text(text = "ONVIF response detected")
             }
+            Text(text = "Tap for ports and detection details")
         }
     }
 }

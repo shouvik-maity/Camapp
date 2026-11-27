@@ -1,0 +1,13 @@
+[
+  {"id":"smoke-detector","label":"Smoke detector","hint":"Check for unfamiliar seams, a dark aperture, or an unexpected lens."},
+  {"id":"clock","label":"Clock","hint":"Inspect the face, display, and any small openings."},
+  {"id":"usb-charger","label":"USB charger","hint":"Look for unusual weight, apertures, or unfamiliar hardware."},
+  {"id":"outlet","label":"Outlet","hint":"Check for attachments that do not belong to the wall fixture."},
+  {"id":"vents","label":"Vents","hint":"Look for a direct line of sight and unusual objects behind the grille."},
+  {"id":"mirrors","label":"Mirrors","hint":"Inspect the mounting and surrounding frame; simple tests are not conclusive."},
+  {"id":"plants","label":"Plants","hint":"Check planters and foliage for objects that do not fit their surroundings."},
+  {"id":"tv-speakers","label":"TV or speakers","hint":"Inspect small openings, indicator lights, and unexpected accessories."},
+  {"id":"picture-frames","label":"Picture frames","hint":"Check the frame, backing, and objects placed directly in front of it."},
+  {"id":"towel-hooks","label":"Towel hooks","hint":"Look for unusual attachments or openings that are not part of the fixture."},
+  {"id":"air-purifier","label":"Air purifier","hint":"Check vents and controls for unfamiliar modules or apertures."}
+]

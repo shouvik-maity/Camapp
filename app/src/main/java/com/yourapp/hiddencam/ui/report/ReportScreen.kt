@@ -34,10 +34,11 @@ fun ReportScreen(report: ReportData) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(text = "Risk score: ${report.score}/100")
                 Text(text = "Level: ${report.level}")
-                Text(
-                    text = "Checked: Wi‑Fi, BLE, LAN, camera/torch. Not checked / cannot be detected by phone: offline SD-card cameras, cellular devices, wired cameras on other segments.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Text("Checked", fontWeight = FontWeight.SemiBold)
+                CheckedList(report.coverage)
+                Text("Not checked / cannot be detected by phone", fontWeight = FontWeight.SemiBold)
+                NotCheckedList(report.coverage)
+                report.notes["lan"]?.let { Text("LAN note: $it", style = MaterialTheme.typography.bodySmall) }
                 Text(
                     text = "Disclaimer: This application estimates hidden-camera risk and never claims that a room is safe. Risk output is LOW, MEDIUM, or HIGH.",
                     style = MaterialTheme.typography.bodySmall,
@@ -46,15 +47,55 @@ fun ReportScreen(report: ReportData) {
         }
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(report.findings) { finding ->
+            report.findings.groupBy { it.type }.forEach { (type, findings) ->
+                item { Text(type.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+                items(findings) { finding ->
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(text = finding.title, fontWeight = FontWeight.SemiBold)
+                            Text(text = finding.detail)
+                            if (finding.weight > 0) Text(text = "Weight: ${finding.weight}")
+                        }
+                    }
+                }
+            }
+            item {
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(text = finding.title, fontWeight = FontWeight.SemiBold)
-                        Text(text = finding.detail)
-                        Text(text = "Weight: ${finding.weight}")
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("What to do if you find a camera", fontWeight = FontWeight.Bold)
+                        Text("Don't touch it. Photograph it in place, document the location and time, and contact the property owner or police.")
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun CheckedList(coverage: com.yourapp.hiddencam.fusion.ScanCoverage) {
+    val checked = buildList {
+        if (coverage.wifiChecked) add("Wi‑Fi")
+        if (coverage.bleChecked) add("Bluetooth LE")
+        if (coverage.lanChecked) add("Local network")
+        if (coverage.glintChecked) add("Glint sweep")
+        if (coverage.irChecked) add("IR sweep")
+        if (coverage.checklistChecked) add("Manual checklist")
+    }
+    Text(checked.ifEmpty { listOf("None yet") }.joinToString("\n") { "• $it" })
+}
+
+@Composable
+private fun NotCheckedList(coverage: com.yourapp.hiddencam.fusion.ScanCoverage) {
+    val unchecked = buildList {
+        if (!coverage.wifiChecked) add("Wi‑Fi scan")
+        if (!coverage.bleChecked) add("Bluetooth LE scan")
+        if (!coverage.lanChecked) add("LAN scan")
+        if (!coverage.glintChecked) add("Glint sweep")
+        if (!coverage.irChecked) add("IR sweep")
+        if (!coverage.checklistChecked) add("Manual checklist")
+        add("Cellular cameras")
+        add("Offline SD-card cameras without IR LEDs")
+        add("Wired cameras on other network segments")
+    }
+    Text(unchecked.joinToString("\n") { "• $it" }, style = MaterialTheme.typography.bodySmall)
 }

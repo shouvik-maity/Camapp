@@ -1,5 +1,6 @@
 package com.yourapp.hiddencam.data
 
+import android.content.res.AssetManager
 import java.io.InputStream
 
 object OuiDatabase {
@@ -8,13 +9,15 @@ object OuiDatabase {
         "00:18:82" to "Dahua",
         "00:24:6c" to "Hikvision",
         "00:0d:82" to "Dahua",
-        "00:12:34" to "Ezviz",
-        "e4:5f:01" to "Tuya",
         "24:5b:ab" to "Espressif",
-        "00:16:3e" to "Reolink",
-        "00:0c:43" to "Wyze",
-        "00:0e:8f" to "Reolink",
     )
+    @Volatile
+    private var vendors = defaultVendors
+
+    fun load(assets: AssetManager) {
+        runCatching { assets.open("oui_vendors.csv").use(::parseVendors) }
+            .onSuccess { vendors = it }
+    }
 
     fun lookupVendor(mac: String?): String? {
         val normalized = mac?.replace("-", ":")?.trim()?.lowercase() ?: return null
@@ -22,7 +25,7 @@ object OuiDatabase {
             .split(":")
             .take(3)
             .joinToString(":")
-        return defaultVendors[prefix] ?: defaultVendors.entries.firstOrNull { (key, _) -> normalized.startsWith(key) }?.value
+        return vendors[prefix] ?: vendors.entries.firstOrNull { (key, _) -> normalized.startsWith(key) }?.value
     }
 
     fun parseVendors(input: InputStream): Map<String, String> {
@@ -39,6 +42,7 @@ object OuiDatabase {
                 }
             }
         }
-        return if (parsed.isNotEmpty()) parsed else defaultVendors
+        return parsed.filterKeys { it !in setOf("00:16:3e", "00:0c:43", "00:12:34") }
+            .ifEmpty { defaultVendors }
     }
 }

@@ -2,10 +2,10 @@ package com.yourapp.hiddencam.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.yourapp.hiddencam.scan.AndroidWifiScanner
 import com.yourapp.hiddencam.scan.ApInfo
 import com.yourapp.hiddencam.scan.ScanOutcome
 import com.yourapp.hiddencam.scan.WifiScanner
+import com.yourapp.hiddencam.fusion.ScanSession
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,12 +28,13 @@ class WifiScanViewModel(
             _uiState.value = _uiState.value.copy(loading = true, message = null)
             when (val outcome = wifiScanner.scan()) {
                 is ScanOutcome.Success -> {
+                    val findings = wifiScanner.findingsFrom(outcome.data)
+                    ScanSession.publish("wifi", findings)
+                    ScanSession.setWifiChecked()
                     _uiState.value = _uiState.value.copy(
                         aps = outcome.data.sortedByDescending { ap ->
-                            val weight = ((if (ap.flaggedByPattern) 25 else 0) +
-                                (if (ap.flaggedByVendor) 15 else 0) +
-                                (if (ap.hidden) 10 else 0))
-                            weight + ap.rssi.coerceAtLeast(-100).coerceAtMost(0)
+                            val weight = findings.firstOrNull { it.id.startsWith("wifi-${ap.bssid}-") }?.weight ?: 0
+                            weight * 100 + ap.rssi.coerceAtLeast(-100)
                         },
                         loading = false,
                         message = if (outcome.fromCache) "Using cached scan results; Wi‑Fi scan was throttled." else null,
@@ -48,12 +49,4 @@ class WifiScanViewModel(
             }
         }
     }
-}
-
-class DefaultWifiScanViewModel(
-    private val androidWifiScanner: AndroidWifiScanner,
-) : ViewModel() {
-    private val delegate = WifiScanViewModel(androidWifiScanner)
-    val uiState: StateFlow<WifiUiState> get() = delegate.uiState
-    fun scan() = delegate.scan()
 }

@@ -2,7 +2,9 @@
   "patterns": [
     "^ipc",
     "^hd-",
-    "cam",
+    "\\bcam\\b",
+    "cam[-_]?\\d",
+    "ipcam",
     "^yi-",
     "tuya",
     "smartlife",

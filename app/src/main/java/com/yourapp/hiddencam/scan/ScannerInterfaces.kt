@@ -1,10 +1,11 @@
 package com.yourapp.hiddencam.scan
 
-import com.yourapp.hiddencam.fusion.Finding
 import kotlinx.coroutines.flow.Flow
+import com.yourapp.hiddencam.fusion.Finding
 
 interface WifiScanner {
     suspend fun scan(): ScanOutcome<List<ApInfo>>
+    fun findingsFrom(result: List<ApInfo>): List<Finding> = emptyList()
 }
 
 interface BleScanner {
@@ -12,15 +13,11 @@ interface BleScanner {
 }
 
 interface LanScanner {
-    fun sweep(): Flow<LanDevice>
+    fun sweep(): Flow<LanScanResult>
 }
 
 interface CameraSweepScanner {
     fun sweep(): CameraSweepResult
-}
-
-interface RiskScorer {
-    fun score(findings: List<Finding>): Pair<Int, com.yourapp.hiddencam.fusion.RiskLevel>
 }
 
 sealed interface ScanOutcome<out T> {
@@ -54,4 +51,15 @@ data class LanDevice(
     val rtspBanner: String? = null,
     val onvif: Boolean = false,
     val score: Int = 0,
+    val openPorts: List<Int> = listOf(port).filter { it > 0 },
+    val detail: String? = null,
+)
+
+data class LanScanResult(
+    val devices: List<LanDevice> = emptyList(),
+    val hostsScanned: Int = 0,
+    val complete: Boolean = false,
+    val message: String? = null,
+    val networkIsolated: Boolean = false,
+    val scanPerformed: Boolean = true,
 )

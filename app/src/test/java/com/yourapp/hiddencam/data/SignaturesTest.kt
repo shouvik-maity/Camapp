@@ -38,7 +38,12 @@ class SignaturesTest {
             "NeighborWiFi",
             "CafeWifi",
             "PortableHotspot",
-            "XiaomiMesh"
+            "XiaomiMesh",
+            "CampusGuest",
+            "CambridgeWiFi",
+            "YieldHouse",
+            "CameraObscura",
+            "MyCamperVan"
         )
         negativeNames.forEach { name ->
             assertFalse("Expected non-camera name not to match: $name", Signatures.matchesCameraPattern(name))

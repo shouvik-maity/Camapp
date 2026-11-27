@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.SignalWifiStatusbar4Bar
 import androidx.compose.material3.Card
@@ -60,6 +61,12 @@ fun HomeScreen(navController: NavController) {
             subtitle = "Glint + IR",
             route = "camera",
             icon = Icons.Filled.CameraAlt,
+        ),
+        HomeTile(
+            title = "Checklist",
+            subtitle = "Manual inspection",
+            route = "checklist",
+            icon = Icons.Filled.Checklist,
         ),
         HomeTile(
             title = "Report",
@@ -109,7 +116,7 @@ fun HomeScreen(navController: NavController) {
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Checked: Wi‑Fi, BLE, LAN, camera/torch. Not checked: cellular devices, offline SD-card cameras without IR LEDs, wired cameras on other segments.",
+                    text = "Checks run only when you open them. The report lists checks that actually completed. Cellular cameras, offline SD-card cameras without IR LEDs, and wired cameras on other segments cannot be detected by these phone checks.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

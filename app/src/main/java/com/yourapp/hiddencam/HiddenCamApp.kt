@@ -1,27 +1,31 @@
 package com.yourapp.hiddencam
 
-import android.net.wifi.WifiManager
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.yourapp.hiddencam.fusion.Finding
+import com.yourapp.hiddencam.fusion.DefaultRiskScorer
 import com.yourapp.hiddencam.fusion.ReportData
-import com.yourapp.hiddencam.fusion.ScanCoverage
-import com.yourapp.hiddencam.fusion.SignalType
+import com.yourapp.hiddencam.fusion.ScanSession
 import com.yourapp.hiddencam.scan.AndroidCameraSweepScanner
 import com.yourapp.hiddencam.scan.AndroidWifiScanner
-import com.yourapp.hiddencam.scan.DefaultRiskScorer
 import com.yourapp.hiddencam.ui.camera.CameraSweepScreen
 import com.yourapp.hiddencam.ui.home.HomeScreen
 import com.yourapp.hiddencam.ui.permissions.PermissionsScreen
 import com.yourapp.hiddencam.ui.report.ReportScreen
-import com.yourapp.hiddencam.ui.screens.ScanPlaceholderScreen
+import com.yourapp.hiddencam.ui.checklist.ChecklistScreen
 import com.yourapp.hiddencam.ui.wifi.WifiScanScreen
 import com.yourapp.hiddencam.viewmodel.CameraSweepViewModel
 import com.yourapp.hiddencam.viewmodel.WifiScanViewModel
+import com.yourapp.hiddencam.viewmodel.LanScanViewModel
+import com.yourapp.hiddencam.viewmodel.BleHuntViewModel
+import com.yourapp.hiddencam.viewmodel.viewModelFactory
+import com.yourapp.hiddencam.scan.AndroidBleScanner
+import com.yourapp.hiddencam.scan.AndroidLanScanner
 
 @Composable
 fun HiddenCamApp() {
@@ -36,91 +40,43 @@ fun HiddenCamApp() {
         }
         composable("wifi") {
             val context = LocalContext.current
-            val wifiManager = remember(context) {
-                context.getSystemService(WifiManager::class.java)
-            }
-            val viewModel = remember(wifiManager) {
-                wifiManager?.let { WifiScanViewModel(AndroidWifiScanner(it)) }
-            }
-            if (viewModel != null) {
-                WifiScanScreen(viewModel)
-            } else {
-                ScanPlaceholderScreen(
-                    title = "Wi‑Fi scan",
-                    subtitle = "Wi‑Fi is unavailable on this device or the required permissions are missing.",
-                    navController = navController,
-                )
-            }
+            val viewModel: WifiScanViewModel = viewModel(
+                factory = viewModelFactory { WifiScanViewModel(AndroidWifiScanner(context)) },
+            )
+            WifiScanScreen(viewModel)
         }
         composable("bluetooth") {
-            val context = LocalContext.current
-            val viewModel = remember(context) { com.yourapp.hiddencam.viewmodel.BleHuntViewModel() }
+            val viewModel: BleHuntViewModel = viewModel(factory = viewModelFactory { BleHuntViewModel() })
             com.yourapp.hiddencam.ui.bluetooth.HuntScreen(viewModel)
         }
         composable("network") {
             val context = LocalContext.current
-            val viewModel = remember(context) {
-                com.yourapp.hiddencam.viewmodel.LanScanViewModel(com.yourapp.hiddencam.scan.AndroidLanScanner(context))
-            }
+            val viewModel: LanScanViewModel = viewModel(
+                factory = viewModelFactory { LanScanViewModel(AndroidLanScanner(context)) },
+            )
             com.yourapp.hiddencam.ui.network.NetworkScanScreen(viewModel)
         }
         composable("camera") {
             val context = LocalContext.current
-            val viewModel = remember(context) {
-                CameraSweepViewModel(AndroidCameraSweepScanner(context))
-            }
+            val viewModel: CameraSweepViewModel = viewModel(
+                factory = viewModelFactory { CameraSweepViewModel(AndroidCameraSweepScanner(context)) },
+            )
             CameraSweepScreen(viewModel)
         }
+        composable("checklist") { ChecklistScreen() }
         composable("report") {
-            val coverage = ScanCoverage(
-                wifiChecked = true,
-                bleChecked = true,
-                lanChecked = true,
-                glintChecked = true,
-                irChecked = true,
-            )
-            val findings = listOf(
-                Finding(
-                    id = "wifi-report",
-                    type = SignalType.SSID,
-                    title = "Wi‑Fi scan",
-                    detail = "Nearby camera-like SSIDs and vendor matches were checked.",
-                    weight = 26,
-                ),
-                Finding(
-                    id = "ble-report",
-                    type = SignalType.BLE,
-                    title = "BLE hunt",
-                    detail = "Advertising beacons and nearby devices were checked for suspicious camera-like identifiers.",
-                    weight = 28,
-                ),
-                Finding(
-                    id = "lan-report",
-                    type = SignalType.LAN_DEVICE,
-                    title = "LAN sweep",
-                    detail = "Local subnet and common camera ports were probed.",
-                    weight = 24,
-                ),
-                Finding(
-                    id = "camera-report",
-                    type = SignalType.GLINT,
-                    title = "Camera/torch check",
-                    detail = "Camera sensor and flash availability were checked; actual lens reflection analysis remains limited to phone hardware.",
-                    weight = 18,
-                ),
-            )
+            val session by ScanSession.state.collectAsState()
+            val findings = session.findings.values.flatten().distinctBy { it.id }
             val scorer = DefaultRiskScorer()
-            val report = remember(findings) {
-                val score = scorer.score(findings).first
-                val level = scorer.score(findings).second
-                ReportData(
-                    score = score,
-                    level = level,
-                    findings = findings,
-                    coverage = coverage,
-                    timestamp = System.currentTimeMillis(),
-                )
-            }
+            val (score, level) = scorer.score(findings)
+            val report = ReportData(
+                score = score,
+                level = level,
+                findings = findings,
+                coverage = session.coverage,
+                timestamp = System.currentTimeMillis(),
+                notes = session.notes,
+            )
             ReportScreen(report)
         }
     }
