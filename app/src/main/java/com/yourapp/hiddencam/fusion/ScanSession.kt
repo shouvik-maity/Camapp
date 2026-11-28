@@ -21,7 +21,8 @@ object ScanSession {
         val previousStartedAt = _state.value.startedAt
         val cleanupSucceeded = flagDirectory?.listFiles()
             ?.filter { it.isFile && it.lastModified() < previousStartedAt }
-            ?.all(File::delete) ?: true
+            ?.map(File::delete)
+            ?.all { it } ?: true
         _state.value = ScanSessionState()
         return cleanupSucceeded
     }

@@ -116,7 +116,8 @@ class RssiSmoother(
 
     private fun medianOf3(values: List<Int>): Int {
         if (values.isEmpty()) return 0
+        if (values.size == 2) return (values[0] + values[1]) / 2
         val sorted = values.sorted()
-        return sorted[minOf(sorted.lastIndex, 1)]
+        return sorted[sorted.lastIndex / 2]
     }
 }

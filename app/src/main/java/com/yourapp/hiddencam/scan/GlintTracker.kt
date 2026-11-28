@@ -3,6 +3,8 @@ package com.yourapp.hiddencam.scan
 import kotlin.math.abs
 import kotlin.math.sqrt
 
+data class SweepMetrics(val durationSeconds: Long, val yawRangeDegrees: Float, val meanOffFrameLuma: Float)
+
 internal class GlintTracker {
     private data class Track(
         val id: Int,

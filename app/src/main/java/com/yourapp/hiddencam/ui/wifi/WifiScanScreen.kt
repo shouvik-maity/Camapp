@@ -68,6 +68,9 @@ fun WifiScanScreen(viewModel: WifiScanViewModel) {
         }
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (state.aps.isEmpty() && !state.loading) {
+                item { Text("No access points found in the latest available results.") }
+            }
             items(state.aps) { ap ->
                 WifiAccessPointRow(ap = ap)
             }

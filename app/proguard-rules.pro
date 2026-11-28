@@ -1,1 +1,5 @@
-# No project-specific ProGuard rules yet.
+-keepattributes *Annotation*
+-keep class org.opencv.** { *; }
+-keep class androidx.camera.** { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep @androidx.room.Entity class * { *; }

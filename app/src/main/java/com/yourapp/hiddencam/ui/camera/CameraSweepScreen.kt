@@ -31,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -45,6 +46,7 @@ import com.yourapp.hiddencam.scan.GLINT_THRESHOLD
 import com.yourapp.hiddencam.scan.GlintAnalyzer
 import com.yourapp.hiddencam.scan.GlintPoint
 import com.yourapp.hiddencam.scan.SweepMode
+import com.yourapp.hiddencam.scan.SweepMetrics
 import com.yourapp.hiddencam.scan.scanSettings
 import com.yourapp.hiddencam.viewmodel.CameraSweepViewModel
 import androidx.datastore.preferences.core.edit
@@ -65,16 +67,17 @@ fun CameraSweepScreen(viewModel: CameraSweepViewModel) {
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         hasPermission = it
     }
-    var irMode by remember { mutableStateOf(false) }
-    var active by remember { mutableStateOf(false) }
-    var threshold by remember { mutableStateOf(200f) }
+    var irMode by rememberSaveable { mutableStateOf(false) }
+    var active by rememberSaveable { mutableStateOf(false) }
+    var threshold by rememberSaveable { mutableStateOf(200f) }
     var yaw by remember { mutableStateOf(0f) }
     var points by remember { mutableStateOf<List<GlintPoint>>(emptyList()) }
-    var selected by remember { mutableStateOf<GlintPoint?>(null) }
+    var selectedId by rememberSaveable { mutableStateOf<Int?>(null) }
     var analyzer by remember { mutableStateOf<GlintAnalyzer?>(null) }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
-    var torchAvailable by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var torchAvailable by rememberSaveable { mutableStateOf(false) }
+    var message by rememberSaveable { mutableStateOf<String?>(null) }
+    val selected = points.firstOrNull { it.id == selectedId }
 
     LaunchedEffect(settings.glintThreshold) {
         threshold = settings.glintThreshold.toFloat()
@@ -152,32 +155,20 @@ fun CameraSweepScreen(viewModel: CameraSweepViewModel) {
                     onCameraReady = { torchAvailable = it },
                     onSweepCompleted = { completedMode, metrics ->
                         active = false
-                        if (completedMode == SweepMode.IR) {
-                            ScanSession.setIrChecked(
-                                metrics.durationSeconds,
-                                metrics.yawRangeDegrees,
-                                metrics.meanOffFrameLuma,
-                                settings.sweepSeconds.toLong(),
-                                settings.requiredYawRange.toFloat(),
-                            )
-                        } else {
-                            ScanSession.setGlintChecked(
-                                metrics.durationSeconds,
-                                metrics.yawRangeDegrees,
-                                metrics.meanOffFrameLuma,
-                                settings.sweepSeconds.toLong(),
-                                settings.requiredYawRange.toFloat(),
-                            )
-                        }
+                        updateSweepCoverage(completedMode, metrics, settings)
                         message = "Sweep completed. Review any highlighted points; this check cannot confirm a room is free of cameras."
                     },
                     onError = {
+                        if (active) {
+                            val mode = if (irMode) SweepMode.IR else SweepMode.GLINT
+                            updateSweepCoverage(mode, SweepMetrics(0, 0f, 0f), settings)
+                        }
                         message = it
                         active = false
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
-                GlintOverlay(points, onSelected = { selected = it }, modifier = Modifier.fillMaxSize())
+                GlintOverlay(points, onSelected = { selectedId = it?.id }, modifier = Modifier.fillMaxSize())
             }
         }
 
@@ -199,11 +190,14 @@ fun CameraSweepScreen(viewModel: CameraSweepViewModel) {
                 OutlinedButton(
                     onClick = {
                         active = false
+                        val mode = if (irMode) SweepMode.IR else SweepMode.GLINT
+                        analyzer?.currentSweepMetrics()?.let { updateSweepCoverage(mode, it, settings) }
                         analyzer?.stop()
                     },
                 ) { Text("Cancel") }
             }
         }
+
         if (!irMode && !torchAvailable) {
             Text("No torch is available; glint sweep is disabled. Try IR mode if a front camera is available.")
         }
@@ -216,6 +210,7 @@ fun CameraSweepScreen(viewModel: CameraSweepViewModel) {
         )
         message?.let { Text(it) }
         Text("IR mode is best-effort: purple-tinted or persistent luma blobs may be highlighted; results are not confirmation.")
+        if (points.isEmpty()) Text("No reflection points detected in the current camera frames.")
         Text("Unconfirmed points are faint. Confirmed points require repeated frames and at least 10° of device yaw change.")
         Text("Limitations: cellular cameras, offline SD-card cameras without IR LEDs, and wired cameras on other network segments cannot be detected.")
     }
@@ -227,11 +222,22 @@ fun CameraSweepScreen(viewModel: CameraSweepViewModel) {
             if (irMode) SweepMode.IR else SweepMode.GLINT,
             previewView,
             analyzer,
-            onDismiss = { selected = null },
+            onDismiss = { selectedId = null },
             onFailure = {
                 message = "Could not save an image, so this point was not added to the report."
-                selected = null
+                selectedId = null
             },
         )
     }
+}
+
+private fun updateSweepCoverage(mode: SweepMode, metrics: SweepMetrics, settings: ScanSettings) {
+    val update = if (mode == SweepMode.IR) ScanSession::setIrChecked else ScanSession::setGlintChecked
+    update(
+        metrics.durationSeconds,
+        metrics.yawRangeDegrees,
+        metrics.meanOffFrameLuma,
+        settings.sweepSeconds.toLong(),
+        settings.requiredYawRange.toFloat(),
+    )
 }

@@ -19,19 +19,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.yourapp.hiddencam.scan.LanDevice
 import com.yourapp.hiddencam.viewmodel.LanScanViewModel
 
 @Composable
 fun NetworkScanScreen(viewModel: LanScanViewModel) {
     val state by viewModel.uiState.collectAsState()
-    var selected by remember { mutableStateOf<LanDevice?>(null) }
+    var selectedHost by rememberSaveable { mutableStateOf<String?>(null) }
+    val selected = state.devices.firstOrNull { it.host == selectedHost }
 
     DisposableEffect(viewModel) {
         viewModel.start()
@@ -69,21 +73,26 @@ fun NetworkScanScreen(viewModel: LanScanViewModel) {
         if (state.running) {
             LinearProgressIndicator(
                 progress = { state.hostsScanned.toFloat() / state.totalHosts.coerceAtLeast(1) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics {
+                    contentDescription = "LAN hosts scanned: ${state.hostsScanned} of ${state.totalHosts}"
+                },
             )
             Text("Hosts scanned: ${state.hostsScanned} / ${state.totalHosts}")
         }
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (state.devices.isEmpty() && state.complete) {
+                item { Text("No camera-like network devices identified in this scan.") }
+            }
             items(state.devices) { device ->
-                LanDeviceCard(device) { selected = device }
+                LanDeviceCard(device) { selectedHost = device.host }
             }
         }
     }
     selected?.let { device ->
         AlertDialog(
-            onDismissRequest = { selected = null },
-            confirmButton = { Button(onClick = { selected = null }) { Text("Close") } },
+            onDismissRequest = { selectedHost = null },
+            confirmButton = { Button(onClick = { selectedHost = null }) { Text("Close") } },
             title = { Text("Device details: ${device.host}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -28,8 +28,6 @@ data class GlintPoint(
     val elevation: Float = 0f,
 )
 
-data class SweepMetrics(val durationSeconds: Long, val yawRangeDegrees: Float, val meanOffFrameLuma: Float)
-
 class GlintAnalyzer(
     private val onTorchRequested: (Boolean) -> Unit,
     private val onPoints: (List<GlintPoint>) -> Unit,
@@ -58,9 +56,7 @@ class GlintAnalyzer(
     private val frameLock = Any()
     private val openCvAvailable by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { OpenCVLoader.initLocal() }
 
-    fun setThreshold(value: Int) {
-        threshold = value.coerceIn(1, 255)
-    }
+    fun setThreshold(value: Int) { threshold = value.coerceIn(1, 255) }
 
     @Synchronized
     fun setYaw(value: Float) {
@@ -75,8 +71,7 @@ class GlintAnalyzer(
     }
 
     fun setFieldOfView(horizontal: Float, vertical: Float) {
-        horizontalFovDeg = horizontal
-        verticalFovDeg = vertical
+        horizontalFovDeg = horizontal; verticalFovDeg = vertical
     }
 
     fun setConfiguration(minimumArea: Int, maximumArea: Int, sweepSeconds: Int) {
@@ -84,7 +79,6 @@ class GlintAnalyzer(
         maxBlobArea = maximumArea.coerceAtLeast(minBlobArea)
         sweepDurationMs = sweepSeconds.coerceIn(10, 30) * 1_000L
     }
-
     @Synchronized
     fun start(mode: SweepMode) {
         synchronized(frameLock) {
@@ -144,7 +138,7 @@ class GlintAnalyzer(
                 analyzeGlintFrame(gray, image)
             }
             if (mode == activeMode && SystemClock.elapsedRealtime() - startedAt >= sweepDurationMs) {
-                val metrics = sweepMetrics()
+                val metrics = currentSweepMetrics()
                 stop()
                 onSweepCompleted(activeMode, metrics)
             }
@@ -241,12 +235,12 @@ class GlintAnalyzer(
     }
 
     @Synchronized
-    private fun sweepMetrics(): SweepMetrics {
+    fun currentSweepMetrics(): SweepMetrics = synchronized(frameLock) {
         val duration = if (startedAt == 0L) 0L else (SystemClock.elapsedRealtime() - startedAt) / 1_000
-        return SweepMetrics(
+        SweepMetrics(
             durationSeconds = duration,
             yawRangeDegrees = maximumYaw - minimumYaw,
-            meanOffFrameLuma = if (lumaSamples == 0) 255f else (lumaTotal / lumaSamples).toFloat(),
+            meanOffFrameLuma = if (lumaSamples == 0) 0f else (lumaTotal / lumaSamples).toFloat(),
         )
     }
 

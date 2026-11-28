@@ -17,6 +17,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +28,7 @@ import com.yourapp.hiddencam.data.ScanDatabase
 import com.yourapp.hiddencam.data.ScanSettings
 import com.yourapp.hiddencam.data.ScanSettingsRepository
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 @Composable
 fun SettingsScreen(database: ScanDatabase) {
@@ -32,8 +36,18 @@ fun SettingsScreen(database: ScanDatabase) {
     val scope = rememberCoroutineScope()
     val settings by ScanSettingsRepository.observe(context).collectAsState(initial = ScanSettings())
     val baselines by database.scanDao().baselines().collectAsState(initial = emptyList())
+    var pendingThreshold by rememberSaveable { mutableFloatStateOf(settings.glintThreshold.toFloat()) }
     fun update(next: ScanSettings) {
         scope.launch { ScanSettingsRepository.update(context, next) }
+    }
+    androidx.compose.runtime.LaunchedEffect(settings.glintThreshold) {
+        pendingThreshold = settings.glintThreshold.toFloat()
+    }
+    androidx.compose.runtime.LaunchedEffect(pendingThreshold) {
+        delay(500)
+        if (pendingThreshold.toInt() != settings.glintThreshold) {
+            update(settings.copy(glintThreshold = pendingThreshold.toInt()))
+        }
     }
 
     LazyColumn(
@@ -43,8 +57,8 @@ fun SettingsScreen(database: ScanDatabase) {
         item {
             Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text("These on-device preferences control scan sensitivity and coverage.")
-            SettingSlider("Glint threshold", settings.glintThreshold.toFloat(), 50f..255f) {
-                update(settings.copy(glintThreshold = it.toInt()))
+            SettingSlider("Glint threshold", pendingThreshold, 50f..255f) {
+                pendingThreshold = it
             }
             SettingSlider("Minimum blob area", settings.minBlobArea.toFloat(), 1f..400f) {
                 update(settings.copy(minBlobArea = it.toInt().coerceAtMost(settings.maxBlobArea)))

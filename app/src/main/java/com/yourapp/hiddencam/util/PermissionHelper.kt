@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.provider.Settings
+import android.bluetooth.BluetoothManager
+import android.net.Uri
 import androidx.core.content.ContextCompat
 
 private const val PERMISSION_DENIED_MESSAGE = "Permission denied; sensor cannot be used reliably."
@@ -61,6 +63,14 @@ object PermissionHelper {
         if (apiLevel >= 31) {
             add(
                 PermissionMeta(
+                    permission = android.Manifest.permission.BLUETOOTH_CONNECT,
+                    title = "Bluetooth device state",
+                    rationale = "Checks whether Bluetooth is enabled and supports the nearby BLE prompt.",
+                    ifDenied = "Bluetooth readiness cannot be verified.",
+                )
+            )
+            add(
+                PermissionMeta(
                     permission = android.Manifest.permission.BLUETOOTH_SCAN,
                     title = "Bluetooth scan",
                     rationale = "Looks for Bluetooth beacons and nearby advertising devices that may be hidden cameras.",
@@ -97,6 +107,19 @@ object PermissionHelper {
         val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
         intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
         context.startActivity(intent)
+    }
+
+    fun openAppSettings(context: Context) {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    fun isBluetoothEnabled(context: Context): Boolean = try {
+        context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+    } catch (_: SecurityException) {
+        false
     }
 
     fun runtimeStatus(context: Context, apiLevel: Int): Map<String, Boolean> =

@@ -1,5 +1,8 @@
 package com.yourapp.hiddencam.ui.permissions
 
+import android.app.Activity
+import android.bluetooth.BluetoothAdapter
+import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.yourapp.hiddencam.util.PermissionHelper
 import com.yourapp.hiddencam.util.PermissionMeta
 
@@ -39,6 +41,9 @@ fun PermissionsScreen(
     val context = LocalContext.current
     val permissions = remember { PermissionHelper.requiredPermissions(Build.VERSION.SDK_INT) }
     var grantedMap by remember { mutableStateOf(permissions.associate { it.permission to PermissionHelper.isGranted(context, it.permission) }) }
+    var requestedPermissions by remember { mutableStateOf(emptySet<String>()) }
+    var permanentlyDenied by remember { mutableStateOf(emptySet<String>()) }
+    var bluetoothEnabled by remember { mutableStateOf(PermissionHelper.isBluetoothEnabled(context)) }
 
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -46,8 +51,16 @@ fun PermissionsScreen(
             val next = grantedMap.toMutableMap()
             result.forEach { (permission, isGranted) -> next[permission] = isGranted }
             grantedMap = next
+            val activity = context as? Activity
+            permanentlyDenied = permanentlyDenied + result.filter { (permission, isGranted) ->
+                !isGranted && permission in requestedPermissions &&
+                    activity?.shouldShowRequestPermissionRationale(permission) == false
+            }.keys
         }
     )
+    val bluetoothLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { bluetoothEnabled = PermissionHelper.isBluetoothEnabled(context) }
 
     val locationEnabled = PermissionHelper.isLocationEnabled(context)
 
@@ -72,6 +85,7 @@ fun PermissionsScreen(
             PermissionCard(
                 meta = permission,
                 granted = grantedMap[permission.permission] == true,
+                permanentlyDenied = permission.permission in permanentlyDenied,
             )
         }
 
@@ -106,12 +120,25 @@ fun PermissionsScreen(
             }
         }
 
+        if (!bluetoothEnabled) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Bluetooth is off", fontWeight = FontWeight.SemiBold)
+                    Text("Turn it on to run the optional BLE check.")
+                    Button(onClick = {
+                        bluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                    }) { Text("Turn on Bluetooth") }
+                }
+            }
+        }
+
         Button(
             onClick = {
                 val requestList = permissions.mapNotNull { meta ->
                     if (!PermissionHelper.isGranted(context, meta.permission)) meta.permission else null
                 }.toTypedArray()
                 if (requestList.isNotEmpty()) {
+                    requestedPermissions = requestedPermissions + requestList
                     launcher.launch(requestList)
                 }
             },
@@ -130,7 +157,8 @@ fun PermissionsScreen(
 }
 
 @Composable
-private fun PermissionCard(meta: PermissionMeta, granted: Boolean) {
+private fun PermissionCard(meta: PermissionMeta, granted: Boolean, permanentlyDenied: Boolean) {
+    val context = LocalContext.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -161,6 +189,12 @@ private fun PermissionCard(meta: PermissionMeta, granted: Boolean) {
                 color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(text = "If denied: ${meta.ifDenied}")
+            if (permanentlyDenied) {
+                Text("Permission is blocked. Open app settings to change it.")
+                Button(onClick = { PermissionHelper.openAppSettings(context) }) {
+                    Text("Open app settings")
+                }
+            }
             if (!granted) {
                 Icon(
                     imageVector = Icons.Outlined.WarningAmber,

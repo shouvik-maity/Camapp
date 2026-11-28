@@ -118,8 +118,9 @@ object ReportPdfExporter {
                 return
             }
             ensureSpace(145f)
-            val width = minOf(bitmap.width.toFloat(), 300f)
-            val height = width * bitmap.height / bitmap.width
+            val scale = minOf(300f / bitmap.width, 120f / bitmap.height)
+            val width = bitmap.width * scale
+            val height = bitmap.height * scale
             page.canvas.drawBitmap(bitmap, null, android.graphics.RectF(36f, y, 36f + width, y + height), bodyPaint)
             y += height + 12f
             bitmap.recycle()

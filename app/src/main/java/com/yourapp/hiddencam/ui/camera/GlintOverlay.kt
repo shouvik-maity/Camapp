@@ -8,6 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.yourapp.hiddencam.scan.GlintPoint
 
 @Composable
@@ -17,7 +19,13 @@ fun GlintOverlay(
     modifier: Modifier = Modifier,
 ) {
     Canvas(
-        modifier.fillMaxSize().pointerInput(points) {
+        modifier.fillMaxSize().semantics {
+            contentDescription = if (points.isEmpty()) {
+                "Reflection overlay: no points detected"
+            } else {
+                "Reflection overlay: ${points.size} points detected"
+            }
+        }.pointerInput(points) {
             detectTapGestures { tap ->
                 onSelected(
                     points.firstOrNull { point ->
