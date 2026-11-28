@@ -42,7 +42,6 @@ object OuiDatabase {
                 }
             }
         }
-        return parsed.filterKeys { it !in setOf("00:16:3e", "00:0c:43", "00:12:34") }
-            .ifEmpty { defaultVendors }
+        return parsed.ifEmpty { defaultVendors }
     }
 }

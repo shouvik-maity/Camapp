@@ -1,8 +1,10 @@
 package com.yourapp.hiddencam.ui.camera
 
+import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
 import android.os.Process
 import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -28,6 +30,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.yourapp.hiddencam.scan.GlintAnalyzer
 import com.yourapp.hiddencam.scan.GlintPoint
 import com.yourapp.hiddencam.scan.SweepMode
+import com.yourapp.hiddencam.scan.SweepMetrics
+import kotlin.math.atan
+import kotlin.math.tan
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 
@@ -37,12 +42,16 @@ fun CameraPreviewPanel(
     isIrMode: Boolean,
     active: Boolean,
     threshold: Int,
+    minBlobArea: Int,
+    maxBlobArea: Int,
+    sweepSeconds: Int,
     yaw: Float,
     onPoints: (List<GlintPoint>) -> Unit,
     onAnalyzer: (GlintAnalyzer) -> Unit,
     onCameraReady: (Boolean) -> Unit,
-    onSweepCompleted: (SweepMode) -> Unit,
+    onSweepCompleted: (SweepMode, SweepMetrics) -> Unit,
     onError: (String) -> Unit,
+    onPreviewView: (PreviewView?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -61,7 +70,7 @@ fun CameraPreviewPanel(
                 }
             },
             onPoints = { latestPoints(it) },
-            onSweepCompleted = { latestSweepCompleted(it) },
+            onSweepCompleted = { mode, metrics -> latestSweepCompleted(mode, metrics) },
             onError = { latestError(it) },
         )
     }
@@ -76,7 +85,9 @@ fun CameraPreviewPanel(
 
     SideEffect {
         analyzer.setThreshold(threshold)
+        analyzer.setConfiguration(minBlobArea, maxBlobArea, sweepSeconds)
         analyzer.setYaw(yaw)
+        onPreviewView(previewView)
         onAnalyzer(analyzer)
     }
 
@@ -116,6 +127,7 @@ fun CameraPreviewPanel(
                         )
                         cameraRef.set(boundCamera)
                         camera = boundCamera
+                        setCameraFov(context, boundCamera, analyzer, previewView)
                         onCameraReady(boundCamera.cameraInfo.hasFlashUnit())
                     } catch (error: Exception) {
                         onError("Camera preview unavailable: ${error.message ?: "camera could not be opened"}")
@@ -128,10 +140,12 @@ fun CameraPreviewPanel(
                 analyzer.stop()
                 cameraRef.set(null)
                 camera = null
+                onPreviewView(null)
                 onCameraReady(false)
                 provider?.unbindAll()
                 executor.shutdown()
             }
+
         }
     } else {
         Box(modifier)
@@ -150,4 +164,32 @@ fun CameraPreviewPanel(
         }
         analyzer.start(if (isIrMode) SweepMode.IR else SweepMode.GLINT)
     }
+}
+
+private fun setCameraFov(
+    context: android.content.Context,
+    camera: Camera,
+    analyzer: GlintAnalyzer,
+    previewView: PreviewView,
+) {
+    val characteristics = runCatching {
+        val cameraId = Camera2CameraInfo.from(camera.cameraInfo).cameraId
+        context.getSystemService(android.hardware.camera2.CameraManager::class.java)
+            .getCameraCharacteristics(cameraId)
+    }.getOrNull() ?: return
+    val physicalSize = characteristics.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE) ?: return
+    val focalLength = characteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+        ?.firstOrNull() ?: return
+    val sensorOrientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: return
+    val displayRotation = when (previewView.display?.rotation) {
+        android.view.Surface.ROTATION_90 -> 90
+        android.view.Surface.ROTATION_180 -> 180
+        android.view.Surface.ROTATION_270 -> 270
+        else -> 0
+    }
+    val mapsPortraitWidth = (sensorOrientation - displayRotation + 360) % 180 != 0
+    val sensorWidth = if (mapsPortraitWidth) physicalSize.height else physicalSize.width
+    val horizontal = Math.toDegrees(2.0 * atan((sensorWidth / (2f * focalLength)).toDouble())).toFloat()
+    val vertical = Math.toDegrees(2.0 * atan(tan(Math.toRadians(horizontal.toDouble()) / 2.0) * 0.75)).toFloat()
+    analyzer.setFieldOfView(horizontal, vertical)
 }

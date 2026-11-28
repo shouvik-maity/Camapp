@@ -88,8 +88,10 @@ class AndroidBleScanner(
 }
 
 class RssiSmoother(
-    private val alpha: Double = 0.25,
+    alpha: Double = 0.25,
 ) {
+    @Volatile var alpha: Double = alpha.coerceIn(0.0, 1.0)
+
     private val recent = mutableMapOf<String, ArrayDeque<Int>>()
     private val previous = mutableMapOf<String, Double>()
 

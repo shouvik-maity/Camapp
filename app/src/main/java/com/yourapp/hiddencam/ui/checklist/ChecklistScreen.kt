@@ -14,8 +14,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -38,7 +39,7 @@ fun ChecklistScreen() {
             ChecklistItem(item.getString("id"), item.getString("label"), item.getString("hint"))
         }
     }
-    val suspicious = remember { mutableStateMapOf<String, Boolean>() }
+    val session by ScanSession.state.collectAsState()
 
     Column(
         Modifier.fillMaxSize().padding(16.dp),
@@ -46,6 +47,7 @@ fun ChecklistScreen() {
     ) {
         Text("Manual checklist", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Text("Inspect these common objects. A suspicious mark adds a low-weight finding; it is not proof of a camera.")
+        Text("${session.checklistReviewed.size} of ${items.size} reviewed")
         LazyColumn(
             Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -56,19 +58,19 @@ fun ChecklistScreen() {
                         Text(item.label, fontWeight = FontWeight.SemiBold)
                         Text(item.hint, style = MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { setItem(item, false, suspicious) }) { Text("Clear") }
-                            Button(onClick = { setItem(item, true, suspicious) }) { Text("Suspicious") }
+                            OutlinedButton(onClick = { setItem(item, false, items.size) }) { Text("Clear") }
+                            Button(onClick = { setItem(item, true, items.size) }) { Text("Suspicious") }
                         }
-                        Text(if (suspicious[item.id] == true) "Marked suspicious" else "Marked clear")
+                        Text(
+                            when (session.checklistReviewed[item.id]) {
+                                true -> "Marked suspicious"
+                                false -> "Marked clear"
+                                null -> "Not reviewed"
+                            },
+                        )
                     }
                 }
             }
-        }
-        Button(
-            onClick = { ScanSession.setChecklistChecked() },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("Complete checklist")
         }
     }
 }
@@ -76,9 +78,9 @@ fun ChecklistScreen() {
 private fun setItem(
     item: ChecklistItem,
     isSuspicious: Boolean,
-    state: MutableMap<String, Boolean>,
+    totalItems: Int,
 ) {
-    state[item.id] = isSuspicious
+    ScanSession.reviewChecklistItem(item.id, isSuspicious, totalItems)
     val findings = if (isSuspicious) {
         listOf(
             Finding(

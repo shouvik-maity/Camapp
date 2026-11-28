@@ -62,4 +62,8 @@ data class LanScanResult(
     val message: String? = null,
     val networkIsolated: Boolean = false,
     val scanPerformed: Boolean = true,
+    val wifiConnected: Boolean = true,
+    val onlyGatewayResponded: Boolean = false,
+    val largerNetwork: Boolean = false,
+    val coverageReason: String? = null,
 )

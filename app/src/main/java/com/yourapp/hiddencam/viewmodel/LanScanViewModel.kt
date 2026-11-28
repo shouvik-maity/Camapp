@@ -48,10 +48,19 @@ class LanScanViewModel(
                                     title = "Camera-like network device",
                                     detail = "${device.host}: ${device.detail.orEmpty()}",
                                     weight = device.score,
+                                    strong = device.rtspBanner != null || device.onvif ||
+                                        device.detail.orEmpty().contains("RTSP service", ignoreCase = true) ||
+                                        device.detail.orEmpty().contains("camera-related", ignoreCase = true),
+                                    baselineKey = "lan:${device.host}|${device.openPorts.sorted().joinToString(",")}",
                                 )
                             },
                         )
-                        ScanSession.setLanChecked(if (result.networkIsolated) result.message else null)
+                        ScanSession.setLanChecked(
+                            completedOnWifi = result.wifiConnected,
+                            networkIsolated = result.networkIsolated,
+                            onlyGatewayResponded = result.onlyGatewayResponded,
+                            additionalReason = result.coverageReason,
+                        )
                     }
                     _state.value = LanUiState(
                         devices = result.devices,

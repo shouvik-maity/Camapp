@@ -18,7 +18,7 @@ object Signatures {
         "icsee",
         "wifi_cam",
         "^dahua",
-        "^hik",
+        "^hikvision",
     )
 
     @Volatile

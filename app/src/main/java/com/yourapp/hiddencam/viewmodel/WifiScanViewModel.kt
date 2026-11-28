@@ -30,7 +30,7 @@ class WifiScanViewModel(
                 is ScanOutcome.Success -> {
                     val findings = wifiScanner.findingsFrom(outcome.data)
                     ScanSession.publish("wifi", findings)
-                    ScanSession.setWifiChecked()
+                    ScanSession.setWifiChecked(fromCache = outcome.fromCache)
                     _uiState.value = _uiState.value.copy(
                         aps = outcome.data.sortedByDescending { ap ->
                             val weight = findings.firstOrNull { it.id.startsWith("wifi-${ap.bssid}-") }?.weight ?: 0

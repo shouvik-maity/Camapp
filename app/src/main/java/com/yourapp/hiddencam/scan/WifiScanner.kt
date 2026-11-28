@@ -1,15 +1,21 @@
 package com.yourapp.hiddencam.scan
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.location.LocationManager
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import android.os.Build
+import androidx.core.content.ContextCompat
 import com.yourapp.hiddencam.data.OuiDatabase
 import com.yourapp.hiddencam.data.Signatures
 import com.yourapp.hiddencam.fusion.Finding
 import com.yourapp.hiddencam.fusion.SignalType
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 
 class AndroidWifiScanner(
     private val context: Context,
@@ -28,27 +34,45 @@ class AndroidWifiScanner(
         if (wifiManager == null) return ScanOutcome.Unavailable("Wi‑Fi is unavailable on this device.")
         runCatching { context.assets.open("camera_ssid_patterns.json").use(Signatures::loadPatterns) }
         OuiDatabase.load(context.assets)
+        val freshResult = CompletableDeferred<Boolean>()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == WifiManager.SCAN_RESULTS_AVAILABLE_ACTION &&
+                    intent.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, false)
+                ) {
+                    freshResult.complete(true)
+                }
+            }
+        }
+        var registered = false
         return try {
-            val started = wifiManager.startScan()
-            val current = wifiManager.scanResults
-            if (!started) {
-                if (current.isNotEmpty()) lastResults = current.map { it.toApInfo() }
+            ContextCompat.registerReceiver(
+                context,
+                receiver,
+                IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            registered = true
+            wifiManager.startScan()
+            val fresh = withTimeoutOrNull(8_000) { freshResult.await() } == true
+            val current = wifiManager.scanResults?.map { it.toApInfo() }.orEmpty()
+            if (fresh && current.isNotEmpty()) {
+                lastResults = current
+                ScanOutcome.Success(current, fromCache = false)
+            } else {
+                if (current.isNotEmpty()) lastResults = current
                 if (lastResults.isNotEmpty()) {
                     ScanOutcome.Success(lastResults, fromCache = true)
                 } else {
-                    ScanOutcome.Unavailable("Wi‑Fi scan throttled or unavailable")
+                    ScanOutcome.Unavailable("No Wi‑Fi scan results were available within 8 seconds.")
                 }
-            } else if (current.isNullOrEmpty()) {
-                if (lastResults.isNotEmpty()) ScanOutcome.Success(lastResults, fromCache = true)
-                else ScanOutcome.Unavailable("No Wi‑Fi scan results are available yet.")
-            } else {
-                lastResults = current.map { it.toApInfo() }
-                ScanOutcome.Success(lastResults)
             }
         } catch (_: SecurityException) {
             ScanOutcome.Unavailable("Wi‑Fi permission missing.")
         } catch (error: Exception) {
             ScanOutcome.Unavailable("Wi‑Fi scan failed: ${error.message ?: "unknown error"}")
+        } finally {
+            if (registered) context.unregisterReceiver(receiver)
         }
     }
 
@@ -83,6 +107,8 @@ class AndroidWifiScanner(
             },
             weight = weight,
             rssi = ap.rssi,
+            strong = patternWeight > 0,
+            baselineKey = "wifi:${ap.bssid.lowercase()}",
         )
     }
 

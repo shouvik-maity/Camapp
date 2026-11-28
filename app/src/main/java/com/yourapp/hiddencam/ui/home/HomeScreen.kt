@@ -20,23 +20,38 @@ import androidx.compose.material.icons.filled.Cable
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SignalWifiStatusbar4Bar
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.yourapp.hiddencam.fusion.ScanSession
+import java.io.File
 
 @Composable
 fun HomeScreen(navController: NavController) {
+    var confirmReset by remember { mutableStateOf(false) }
+    var resetFailed by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val tiles = listOf(
         HomeTile(
             title = "Wi‑Fi",
@@ -73,6 +88,18 @@ fun HomeScreen(navController: NavController) {
             subtitle = "Risk summary",
             route = "report",
             icon = Icons.Filled.NetworkCheck,
+        ),
+        HomeTile(
+            title = "History",
+            subtitle = "Saved reports",
+            route = "history",
+            icon = Icons.Filled.History,
+        ),
+        HomeTile(
+            title = "Settings",
+            subtitle = "Scan preferences",
+            route = "settings",
+            icon = Icons.Filled.Settings,
         ),
     )
 
@@ -122,6 +149,10 @@ fun HomeScreen(navController: NavController) {
             }
         }
 
+        Button(onClick = { confirmReset = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("New room / new scan")
+        }
+
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -134,6 +165,30 @@ fun HomeScreen(navController: NavController) {
                     onClick = { navController.navigate(tile.route) },
                 )
             }
+        }
+        if (confirmReset) {
+            AlertDialog(
+                onDismissRequest = { confirmReset = false },
+                title = { Text("Start a new room scan?") },
+                text = { Text("This clears the current findings, checklist answers, and coverage.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        resetFailed = !ScanSession.reset(File(context.filesDir, "flags"))
+                        confirmReset = false
+                    }) { Text("Start new scan") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmReset = false }) { Text("Cancel") }
+                },
+            )
+        }
+        if (resetFailed) {
+            AlertDialog(
+                onDismissRequest = { resetFailed = false },
+                title = { Text("Scan reset") },
+                text = { Text("The scan was reset, but some old flag photos could not be removed.") },
+                confirmButton = { TextButton(onClick = { resetFailed = false }) { Text("OK") } },
+            )
         }
     }
 }

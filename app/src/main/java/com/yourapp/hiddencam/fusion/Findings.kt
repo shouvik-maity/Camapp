@@ -23,16 +23,25 @@ data class Finding(
     val weight: Int,
     val rssi: Int? = null,
     val photoPath: String? = null,
-    val dismissed: Boolean = false
+    val dismissed: Boolean = false,
+    val strong: Boolean = false,
+    val baselineKey: String? = null,
+    val knownBaseline: Boolean = false,
 )
 
+enum class CoverageState {
+    NOT_RUN,
+    PARTIAL,
+    DONE
+}
+
 data class ScanCoverage(
-    val wifiChecked: Boolean = false,
-    val bleChecked: Boolean = false,
-    val lanChecked: Boolean = false,
-    val glintChecked: Boolean = false,
-    val irChecked: Boolean = false,
-    val checklistChecked: Boolean = false,
+    val wifi: CoverageState = CoverageState.NOT_RUN,
+    val ble: CoverageState = CoverageState.NOT_RUN,
+    val lan: CoverageState = CoverageState.NOT_RUN,
+    val glint: CoverageState = CoverageState.NOT_RUN,
+    val ir: CoverageState = CoverageState.NOT_RUN,
+    val checklist: CoverageState = CoverageState.NOT_RUN,
 )
 
 data class ReportData(
@@ -42,4 +51,5 @@ data class ReportData(
     val coverage: ScanCoverage,
     val timestamp: Long,
     val notes: Map<String, String> = emptyMap(),
+    val startedAt: Long = timestamp,
 )

@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -35,12 +34,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.camera.view.PreviewView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import com.yourapp.hiddencam.fusion.Finding
 import com.yourapp.hiddencam.fusion.ScanSession
-import com.yourapp.hiddencam.fusion.SignalType
+import com.yourapp.hiddencam.data.ScanSettings
+import com.yourapp.hiddencam.data.ScanSettingsRepository
 import com.yourapp.hiddencam.scan.GLINT_THRESHOLD
 import com.yourapp.hiddencam.scan.GlintAnalyzer
 import com.yourapp.hiddencam.scan.GlintPoint
@@ -49,12 +49,13 @@ import com.yourapp.hiddencam.scan.scanSettings
 import com.yourapp.hiddencam.viewmodel.CameraSweepViewModel
 import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 @Composable
 fun CameraSweepScreen(viewModel: CameraSweepViewModel) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val settings by ScanSettingsRepository.observe(context).collectAsState(initial = ScanSettings())
     var hasPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -71,11 +72,15 @@ fun CameraSweepScreen(viewModel: CameraSweepViewModel) {
     var points by remember { mutableStateOf<List<GlintPoint>>(emptyList()) }
     var selected by remember { mutableStateOf<GlintPoint?>(null) }
     var analyzer by remember { mutableStateOf<GlintAnalyzer?>(null) }
+    var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var torchAvailable by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(context) {
-        threshold = context.scanSettings.data.first()[GLINT_THRESHOLD]?.toFloat() ?: 200f
+    LaunchedEffect(settings.glintThreshold) {
+        threshold = settings.glintThreshold.toFloat()
+    }
+
+    LaunchedEffect(Unit) {
         viewModel.runSweep()
     }
 
@@ -88,7 +93,14 @@ fun CameraSweepScreen(viewModel: CameraSweepViewModel) {
                 val rotation = FloatArray(9)
                 val orientation = FloatArray(3)
                 SensorManager.getRotationMatrixFromVector(rotation, event.values)
-                SensorManager.getOrientation(rotation, orientation)
+                val remapped = FloatArray(9)
+                SensorManager.remapCoordinateSystem(
+                    rotation,
+                    SensorManager.AXIS_X,
+                    SensorManager.AXIS_Z,
+                    remapped,
+                )
+                SensorManager.getOrientation(remapped, orientation)
                 yaw = Math.toDegrees(orientation[0].toDouble()).toFloat()
             }
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -98,6 +110,7 @@ fun CameraSweepScreen(viewModel: CameraSweepViewModel) {
     }
 
     LaunchedEffect(threshold) {
+        delay(500)
         context.scanSettings.edit { it[GLINT_THRESHOLD] = threshold.toInt() }
     }
 
@@ -129,14 +142,33 @@ fun CameraSweepScreen(viewModel: CameraSweepViewModel) {
                     isIrMode = irMode,
                     active = active,
                     threshold = threshold.toInt(),
+                    minBlobArea = settings.minBlobArea,
+                    maxBlobArea = settings.maxBlobArea,
+                    sweepSeconds = settings.sweepSeconds,
                     yaw = yaw,
                     onPoints = { points = it },
                     onAnalyzer = { analyzer = it },
+                    onPreviewView = { previewView = it },
                     onCameraReady = { torchAvailable = it },
-                    onSweepCompleted = { completedMode ->
+                    onSweepCompleted = { completedMode, metrics ->
                         active = false
-                        if (completedMode == SweepMode.IR) ScanSession.setIrChecked()
-                        else ScanSession.setGlintChecked()
+                        if (completedMode == SweepMode.IR) {
+                            ScanSession.setIrChecked(
+                                metrics.durationSeconds,
+                                metrics.yawRangeDegrees,
+                                metrics.meanOffFrameLuma,
+                                settings.sweepSeconds.toLong(),
+                                settings.requiredYawRange.toFloat(),
+                            )
+                        } else {
+                            ScanSession.setGlintChecked(
+                                metrics.durationSeconds,
+                                metrics.yawRangeDegrees,
+                                metrics.meanOffFrameLuma,
+                                settings.sweepSeconds.toLong(),
+                                settings.requiredYawRange.toFloat(),
+                            )
+                        }
                         message = "Sweep completed. Review any highlighted points; this check cannot confirm a room is free of cameras."
                     },
                     onError = {
@@ -161,7 +193,7 @@ fun CameraSweepScreen(viewModel: CameraSweepViewModel) {
                 enabled = !active && hasPermission && (irMode || torchAvailable),
                 modifier = Modifier.weight(1f),
             ) {
-                Text(if (active) "Sweep running…" else "Start 10-second sweep")
+                Text(if (active) "Sweep running…" else "Start ${settings.sweepSeconds}-second sweep")
             }
             if (active) {
                 OutlinedButton(
@@ -183,51 +215,22 @@ fun CameraSweepScreen(viewModel: CameraSweepViewModel) {
             valueRange = 50f..255f,
         )
         message?.let { Text(it) }
-        Text("Unconfirmed points are faint. Confirmed points require repeated frames and more than 10° of device yaw change.")
+        Text("IR mode is best-effort: purple-tinted or persistent luma blobs may be highlighted; results are not confirmation.")
+        Text("Unconfirmed points are faint. Confirmed points require repeated frames and at least 10° of device yaw change.")
         Text("Limitations: cellular cameras, offline SD-card cameras without IR LEDs, and wired cameras on other network segments cannot be detected.")
     }
 
     selected?.let { point ->
-        AlertDialog(
-            onDismissRequest = { selected = null },
-            title = { Text(if (point.confirmed) "Persistent reflection" else "Unconfirmed reflection") },
-            text = { Text("Position: ${(point.x * 100).toInt()}%, ${(point.y * 100).toInt()}%. A reflection is not proof of a camera.") },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = {
-                        analyzer?.dismiss(point.id)
-                        selected = null
-                    },
-                ) { Text("Dismiss") }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val photoPath = analyzer?.saveLatestFrame(context)
-                        if (photoPath != null) {
-                            val type = if (irMode) SignalType.IR else SignalType.GLINT
-                            val weight = if (irMode) 15 else 20
-                            ScanSession.publish(
-                                "glint-${point.id}",
-                                listOf(
-                                    Finding(
-                                        id = "glint-${point.id}",
-                                        type = type,
-                                        title = if (irMode) "Flagged IR reflection" else "Flagged glint",
-                                        detail = "A persistent point was manually flagged at ${(point.x * 100).toInt()}%, ${(point.y * 100).toInt()}% of the frame.",
-                                        weight = weight,
-                                        photoPath = photoPath,
-                                    ),
-                                ),
-                            )
-                            analyzer?.dismiss(point.id)
-                            selected = null
-                        } else {
-                            message = "Could not save an image, so this point was not added to the report."
-                            selected = null
-                        }
-                    },
-                ) { Text("Flag") }
+        FlagPointDialog(
+            context,
+            point,
+            if (irMode) SweepMode.IR else SweepMode.GLINT,
+            previewView,
+            analyzer,
+            onDismiss = { selected = null },
+            onFailure = {
+                message = "Could not save an image, so this point was not added to the report."
+                selected = null
             },
         )
     }

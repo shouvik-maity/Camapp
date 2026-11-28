@@ -41,7 +41,6 @@ class CameraSweepViewModel(
                 findings = result.findings,
                 running = false,
             )
-            ScanSession.publish("camera-capabilities", result.findings)
         }
     }
 }
